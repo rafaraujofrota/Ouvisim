@@ -3,8 +3,8 @@
 #include <Adafruit_SSD1306.h>
 #include <WiFi.h>
 #include <time.h>
-#include <driver/i2s.h>
-#include <WebSocketsClient.h> // Remover se não for usar mais
+#include <driver/i2s.h> // Driver do Microfone ( Não usado )
+#include <WebSocketsClient.h> // Usado parar pegar dados do microfone do computador
 #include <arduinoFFT.h>
 
 // Pinos
@@ -31,7 +31,7 @@
 // Structs
 struct soundSignature {
     const char* name;
-    int dangerLevel;
+    int dangerLevel; // Não utilizado ( Seria usado para alterar a potência da vibração, mas o componente não suporta isso )
     float fft[BAND_SIZE];
 };
 
@@ -59,11 +59,16 @@ WebSocketsClient webSocket;
 struct tm timeInfo;
 ArduinoFFT<double> FFT(vReal, vImag, FFT_SIZE, SAMPLE_RATE);
 
-soundSignature explosion = {"Explosão", 10, {0.55880016, 0.397932, 0.28904855, 0.14047867, 0.20634581, 0.218484, 0.37232077, 0.26343396, 0.24043223, 0.17516094, 0.14565293, 0.0933322, 0.07270393, 0.05590157, 0.03081388} };
-soundSignature availableSounds[] = { explosion };
+// soundSignature explosion = {"Explosao", 10, {0.55880016, 0.397932, 0.28904855, 0.14047867, 0.20634581, 0.218484, 0.37232077, 0.26343396, 0.24043223, 0.17516094, 0.14565293, 0.0933322, 0.07270393, 0.05590157, 0.03081388} };
+soundSignature car = {"Buzina", 5, {0.00096, 0.01434, 0.93922, 0.06212, 0.25434, 0.08838, 0.20307, 0.00602, 0.00303, 0.00304, 0.00323, 0.00192, 0, 0, 0} };
+soundSignature siren = {"Sirene", 5, {0.00009, 0.00009, 0.00021, 0.00034, 0.01161, 0.94656, 0.3222, 0.00812, 0.00134, 0.00204, 0.0002, 0.00022, 0.00006, 0.00003, 0.00003} };
+soundSignature glass = {"Vidro", 8, {0.01056, 0.00245, 0.01028, 0.0079,  0.02089, 0.01138, 0.0408,  0.1602,  0.25894, 0.47578, 0.57239, 0.43786, 0.31628, 0.20719, 0.12686} };
+soundSignature metalPipe = {"Metal", 8, {0.1631, 0.18271, 0.17897, 0.14779, 0.11935, 0.84307, 0.33065, 0.2425, 0.16489, 0.19405, 0.1509, 0.06194, 0.06511, 0.09314, 0.02653} };
+soundSignature fireAlarm = {"Incendio", 8, {0.00011, 0.0002, 0.00289, 0.03001, 0.00931, 0.17165, 0.95508, 0.23659, 0.01765, 0.03009, 0.0123, 0.00358, 0.00128, 0.00061, 0.00002} };
+soundSignature availableSounds[] = { car, siren, glass, metalPipe, fireAlarm };
 const int bandLimits[BAND_SIZE + 1] = { 80, 160, 300, 500, 650, 900, 1200, 1800, 2500, 3200, 4000, 4800, 5600, 6400, 7200, 8000 };
 
-///////// Apagar tudo envolvendo o Microfone se não for usar no dia
+// Configurações do Microfone Próprio ( Não usado )
 i2s_config_t i2sConfig = {
   .mode = (i2s_mode_t) (I2S_MODE_MASTER | I2S_MODE_RX),
   .sample_rate = SAMPLE_RATE,
@@ -77,6 +82,7 @@ i2s_config_t i2sConfig = {
   .tx_desc_auto_clear = false
 };
 
+// Configurações do Microfone Próprio ( Não usado )
 i2s_pin_config_t i2sMicPins = {
   .bck_io_num = MIC_SCK,
   .ws_io_num = MIC_WS,
@@ -114,14 +120,15 @@ void setup() {
   setupTime();
   pinMode(VIBRADOR, OUTPUT);
 
+  // Configurar Microfone Próprio ( Não usado)
   i2s_driver_install(I2S_NUM_0, &i2sConfig, 0, NULL);
   i2s_set_pin(I2S_NUM_0, &i2sMicPins);
 
+  // Pegar microfone do Computador
   webSocket.begin("192.168.0.5", 8080, "/");
   webSocket.onEvent(onWebSocketEvent);
 
   // Colocar as Tasks Aqui
-
   xTaskCreate(vibrationTask, "Vibration Task", 2048, NULL, 1, NULL);
   xTaskCreate(checkSoundTask, "Check Sound", 8192, NULL, 1, NULL);
   xTaskCreate(warningTask, "Display Warning", 2048, NULL, 1, NULL);
@@ -136,7 +143,7 @@ void drawDefaultScreen(tm timeInfo, int volume) {
   sprintf(timeString, "%02d:%02d:%02d", timeInfo.tm_hour, timeInfo.tm_min, timeInfo.tm_sec);
   display.print(timeString);
 
-  int barWidth = map(volume, 0, 5000, 0, 128); // Não sei ainda que valor usar para máximo, então botei 20000, silêncio = 1500
+  int barWidth = map(volume, 0, 5000, 0, 128); // Testar valores melhores para o máximo, botei 5000; silêncio = 200
 
   if (barWidth > 128) barWidth = 128;
   if (barWidth < 0) barWidth = 0;
@@ -330,7 +337,7 @@ void checkSoundTask(void* pvParameters) {
         // Serial.print("Perigo: ");
         // Serial.println(bestMatch->dangerLevel);
 
-        if(bestScore >= 0.75) {
+        if(bestScore >= 0.75 && volume > 400) {
           dangerousSound = *bestMatch;
           dangerousSoundDetected = true;
           bigSoundDetected = true;
@@ -375,7 +382,7 @@ void loop() {
     drawDefaultScreen(timeInfo, volume);
   }
 
-  // Teste Microfone ( Comentado pq o Microfone que compramos nao funcionou )
+  // Ler dados Microfone ( Comentado pq o Microfone que compramos nao presta )
 
   // i2s_read(I2S_NUM_0, soundData, sizeof(soundData), &bytesRead, portMAX_DELAY);
   // int samplesRead = bytesRead / sizeof(int32_t);
